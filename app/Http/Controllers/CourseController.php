@@ -11,14 +11,26 @@ class CourseController extends Controller
 {
     public function index(Request $request)
     {
-        $user = $request->user();
-
         // Admin sees every course; a normal user only their own.
-        $courses = $user->isAdmin()
-            ? Course::with('user')->latest()->get()
-            : $user->courses()->latest()->get();
+        return view('course.list', [
+            'courses' => $this->visibleCourses($request)->latest()->get(),
+        ]);
+    }
 
-        return view('course.list', ['courses' => $courses]);
+    /**
+     * Live search (called with Fetch). Uses the same visibility rule as
+     * index(), so a normal user can never find another user's courses.
+     */
+    public function search(Request $request)
+    {
+        $search = trim((string) $request->query('search', ''));
+
+        $courses = $this->visibleCourses($request)
+            ->when($search !== '', fn ($query) => $query->where('name', 'like', "%{$search}%"))
+            ->latest()
+            ->get();
+
+        return response()->json($courses);
     }
 
     public function create()
@@ -71,6 +83,19 @@ class CourseController extends Controller
         return redirect()
             ->route('courses.index')
             ->with('success', 'Course deleted successfully!');
+    }
+
+    /**
+     * The query every list/search starts from:
+     * admin -> all courses (with the owner's name), user -> only their own.
+     */
+    private function visibleCourses(Request $request)
+    {
+        $user = $request->user();
+
+        return $user->isAdmin()
+            ? Course::with('user:id,name')
+            : $user->courses();
     }
 
     private function rules(): array
